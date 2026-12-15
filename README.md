@@ -61,7 +61,8 @@ hl.exec_cmd("shade up 5 " .. m.name)      -- prints the new percent, e.g. for an
 
 ## Configuration
 
-Optional, `~/.config/shade/config`. Sections are a device name (`eDP-1`,
+Optional, `$XDG_CONFIG_HOME/shade/config` (`~/.config/shade/config` when
+`XDG_CONFIG_HOME` is unset). Sections are a device name (`eDP-1`,
 `kbd`, a sysfs name) or a kind (`backlight`, `leds`, `ddc`); a device's own
 section wins.
 

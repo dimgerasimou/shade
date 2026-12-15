@@ -9,42 +9,92 @@ CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wpointer-arith -Wshadow -Wstrict-pr
 	-Wmissing-prototypes -Wold-style-definition -Wformat=2 -Wconversion -Wsign-conversion
 
 PKG_CONFIG ?= pkg-config
-CPPFLAGS += -MMD -MP -DVERSION=\"$(VERSION)\" $(shell $(PKG_CONFIG) --cflags libsystemd)
+
+CPPFLAGS += -MMD -MP -DVERSION=\"${VERSION}\" $(shell $(PKG_CONFIG) --cflags libsystemd)
 LIBS     := $(shell $(PKG_CONFIG) --libs libsystemd) -lm
 
-PREFIX    ?= /usr/local
-MANPREFIX ?= $(PREFIX)/share/man
+DEBUG_CFLAGS  := -g3 -O0 -fsanitize=address,undefined -fno-omit-frame-pointer
+DEBUG_LDFLAGS := -fsanitize=address,leak,undefined
 
-SRC := $(wildcard src/*.c)
-OBJ := $(SRC:src/%.c=build/%.o)
+# -fanalyzer is GCC-only; enable it only when CC is gcc so `make debug`
+# still works under clang.
+ifneq (,$(findstring gcc,$(shell $(CC) --version 2>/dev/null)))
+DEBUG_CFLAGS += -fanalyzer
+endif
+
+PREFIX    ?= /usr/local
+MANPREFIX ?= ${PREFIX}/share/man
+
+SRCDIR   := src
+BUILDDIR := build
+BINDIR   := $(BUILDDIR)/bin
+OBJDIR   := $(BUILDDIR)/obj
+DOCDIR   := docs
+
 BIN := shade
 
-.PHONY: all clean install uninstall test
+SRCS := shade.c config.c device.c ddc.c util.c
+OBJS := $(SRCS:%.c=$(OBJDIR)/%.o)
+DEPS := $(OBJS:.o=.d)
 
-all: build/$(BIN)
+TARGET := $(BINDIR)/$(BIN)
 
-build/$(BIN): $(OBJ)
-	$(CC) $(LDFLAGS) $(OBJ) -o $@ $(LIBS)
+COLOR  ?= 1
+PRINTF ?= printf
 
-build/%.o: src/%.c | build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+ifeq ($(COLOR),0)
+COLOR_RESET  :=
+COLOR_GREEN  :=
+COLOR_YELLOW :=
+COLOR_BLUE   :=
+COLOR_CYAN   :=
+else
+COLOR_RESET  := \033[0m
+COLOR_GREEN  := \033[1;32m
+COLOR_YELLOW := \033[1;33m
+COLOR_BLUE   := \033[1;34m
+COLOR_CYAN   := \033[1;36m
+endif
 
-build:
+all: $(TARGET)
+
+debug: CFLAGS += $(DEBUG_CFLAGS)
+debug: LDFLAGS += $(DEBUG_LDFLAGS)
+debug: clean all
+
+$(TARGET): $(OBJS) | $(BINDIR)
+	@$(PRINTF) "$(COLOR_GREEN)Linking:$(COLOR_RESET) %s\n" "$@"
+	@$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
+
+$(OBJDIR)/%.o: $(SRCDIR)/%.c | $(OBJDIR)
+	@$(PRINTF) "$(COLOR_BLUE)Compiling:$(COLOR_RESET) %s\n" "$@"
+	@$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(BINDIR) $(OBJDIR):
 	@mkdir -p $@
 
 clean:
-	rm -rf build
+	@$(PRINTF) "$(COLOR_YELLOW)Cleaning:$(COLOR_RESET) %s\n" "$(BUILDDIR)"
+	@rm -rf $(BUILDDIR)
 
 install: all
-	install -Dm755 build/$(BIN) $(DESTDIR)$(PREFIX)/bin/$(BIN)
-	install -d $(DESTDIR)$(MANPREFIX)/man1
-	sed "s/VERSION/$(VERSION)/g" < docs/$(BIN).1 > $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
-	chmod 644 $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
+	@$(PRINTF) "$(COLOR_CYAN)Installing $(BIN) at:$(COLOR_RESET) %s\n" "$(DESTDIR)$(PREFIX)/bin"
+	@install -Dm755 $(TARGET) $(DESTDIR)$(PREFIX)/bin/$(BIN)
+	@$(PRINTF) "$(COLOR_CYAN)Installing man page at:$(COLOR_RESET) %s\n" "$(DESTDIR)$(MANPREFIX)/man1"
+	@install -d $(DESTDIR)$(MANPREFIX)/man1
+	@sed "s/VERSION/$(VERSION)/g" < $(DOCDIR)/$(BIN).1 > $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
+	@chmod 644 $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
+	@$(PRINTF) "\n$(COLOR_GREEN)Installed.$(COLOR_RESET) Optional config: %s\n" \
+		'$$XDG_CONFIG_HOME/$(BIN)/config (default ~/.config/$(BIN)/config)'
 
 uninstall:
-	rm -f $(DESTDIR)$(PREFIX)/bin/$(BIN) $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
+	@$(PRINTF) "$(COLOR_CYAN)Uninstalling $(BIN) from:$(COLOR_RESET) %s\n" "$(DESTDIR)$(PREFIX)/bin"
+	@rm -f $(DESTDIR)$(PREFIX)/bin/$(BIN) $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
 
 test: all
-	@sh tests/run.sh build/$(BIN)
+	@$(PRINTF) "$(COLOR_CYAN)Testing:$(COLOR_RESET) %s\n" "$(TARGET)"
+	@sh tests/run.sh $(TARGET)
 
--include $(OBJ:.o=.d)
+.PHONY: all debug clean install uninstall test
+
+-include $(DEPS)

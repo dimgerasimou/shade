@@ -2,9 +2,9 @@
 # Runs shade against a fake sysfs tree: device discovery, percent maths,
 # dim/restore and hooks. DDC needs real hardware and is only listed here.
 #
-#   sh tests/run.sh build/shade
+#   sh tests/run.sh build/bin/shade
 
-bin=$(realpath "${1:-build/shade}")
+bin=$(realpath "${1:-build/bin/shade}")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
