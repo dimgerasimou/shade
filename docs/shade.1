@@ -1,0 +1,173 @@
+.TH SHADE 1 shade\-VERSION
+.SH NAME
+shade \- brightness of backlights, external monitors and keyboard lights
+.SH SYNOPSIS
+.B shade
+.RB [ \-qfv ]
+.B list
+.br
+.B shade
+.RB [ \-qf ]
+.B get
+.RI [ target ...]
+.br
+.B shade
+.RB [ \-qf ]
+.RB [ \-t
+.IR ms ]
+.BR set | up | down
+.I percent
+.RI [ target ...]
+.br
+.B shade
+.RB [ \-qf ]
+.RB [ \-t
+.IR ms ]
+.B dim
+.I percent
+.RI [ target ...]
+.br
+.B shade
+.RB [ \-qf ]
+.RB [ \-t
+.IR ms ]
+.B restore
+.RI [ target ...]
+.SH DESCRIPTION
+.B shade
+reads and sets brightness in percent on every device that has one: backlights
+on a DRM connector (named after it, such as eDP\-1), connected external
+monitors over DDC/CI, and LEDs named *kbd_backlight (as kbd).
+Backlights and LEDs are written through sysfs, or through logind's
+SetBrightness when sysfs is not writable.
+.PP
+A target is a name from
+.BR "shade list" ,
+a sysfs name,
+.BR kbd ,
+.B displays
+or
+.BR all .
+Without one,
+.BR get ,
+.BR set ,
+.B up
+and
+.B down
+use the first device and
+.B dim
+and
+.B restore
+use all.
+.SH COMMANDS
+.TP
+.B list
+Every device with its kind, percent and raw value.
+.TP
+.B get
+The percent. With several targets, one "name percent" line each.
+.TP
+.BI set " percent"
+Set the level. The device's minimum applies.
+.TP
+.BI up " percent" ", down " percent
+Change the level by that much. A step too small to change a coarse device
+moves it by one raw step.
+.TP
+.BI dim " percent"
+Lower to percent if brighter. The first dim saves the level,
+later ones keep that save.
+.TP
+.B restore
+Put back the saved level, check after a moment that it stayed (a panel
+waking from DPMS may get its old level back from the driver), and forget it.
+.SH OPTIONS
+.TP
+.B \-q
+Print nothing.
+.TP
+.B \-f
+Read a monitor's level from the monitor, not from the cache.
+.TP
+.BI \-t " ms"
+Fade over
+.I ms
+milliseconds; 0 jumps. Without it, set, up and down jump and dim and
+restore use the configured
+.BR fade .
+.TP
+.B \-v
+Print the version.
+.SH FILES
+.TP
+.I ~/.config/shade/config
+Sections named after a device or a kind (backlight, leds, ddc), with
+.B curve
+(percent = 100 \(mu (raw/max)^(1/curve)),
+.B min
+(lowest percent for set, up and down; default 1 for backlights),
+.B fade
+(milliseconds dim and restore take; the default 0 jumps. Only devices with
+20 or more raw levels fade, never monitors over DDC) and
+.B on_change
+(a shell command run after shade changes the device, with SHADE_DEVICE and
+SHADE_PERCENT set).
+.TP
+.I $XDG_RUNTIME_DIR/shade/
+Saved levels, cached monitor levels and i2c buses, locks.
+.SH EXIT STATUS
+0 on success, 1 if a device could not be read or set, 2 on a usage error.
+.SH EXAMPLES
+Lower the panel by 5% and print the new percent:
+.PP
+.RS
+.EX
+$ shade down 5 eDP\-1
+45
+.EE
+.RE
+.PP
+Dim the panel and monitors to 10% and the keyboard off, then put
+everything back, fading backlights over half a second:
+.PP
+.RS
+.EX
+$ shade \-q dim 10 displays
+$ shade \-q dim 0 kbd
+$ shade \-t 500 restore
+.EE
+.RE
+.PP
+A
+.BR hypridle (1)
+listener that dims after 10 minutes:
+.PP
+.RS
+.EX
+listener {
+    timeout = 600
+    on\-timeout = shade \-q dim 10
+    on\-resume = shade \-q restore
+}
+.EE
+.RE
+.PP
+.I ~/.config/shade/config
+with a perceptual curve for the panel, fading backlights and a hook that
+tells a keyboard daemon about changes:
+.PP
+.RS
+.EX
+[eDP\-1]
+curve = 2
+
+[backlight]
+fade = 300
+
+[kbd]
+on_change = mlightctl sync
+.EE
+.RE
+.SH SEE ALSO
+.BR brightnessctl (1),
+.BR ddcutil (1)
