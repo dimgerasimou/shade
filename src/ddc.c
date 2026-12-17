@@ -1,8 +1,5 @@
 /* See LICENSE file for copyright and license details. */
 
-/* DDC/CI over i2c-dev: reading and writing one VCP feature, and finding the
- * i2c bus of a DRM connector. */
-
 #define _DEFAULT_SOURCE
 
 #include <dirent.h>
@@ -19,25 +16,25 @@
 #include "ddc.h"
 #include "util.h"
 
-#define ADDR_EDID     0x50
-#define ADDR_DDCCI    0x37
-#define HOST_DEST     0x51  /* destination byte of every request */
-#define HOST_REPLY    0x50  /* virtual host address in reply checksums */
-#define DISPLAY_ADDR  0x6e  /* 0x37 << 1 */
-#define EDID_SIZE     128
-#define RETRIES       3
-#define REPLY_WAIT    40    /* ms the display may take to prepare a reply */
-#define WRITE_WAIT    50    /* ms to leave the display after a set */
+static constexpr int ADDR_EDID    = 0x50;
+static constexpr int ADDR_DDCCI   = 0x37;
+static constexpr unsigned char HOST_DEST    = 0x51; /* destination byte of every request */
+static constexpr unsigned char HOST_REPLY   = 0x50; /* virtual host address in reply checksums */
+static constexpr unsigned char DISPLAY_ADDR = 0x6e; /* 0x37 << 1 */
+static constexpr int EDID_SIZE    = 128;
+static constexpr int RETRIES      = 3;
+static constexpr long REPLY_WAIT  = 40; /* ms the display may take to prepare a reply */
+static constexpr long WRITE_WAIT  = 50; /* ms to leave the display after a set */
 
-static int  busisgpu(int bus);
-static int  edidmatch(int bus, const unsigned char *want);
-static int  openbus(int bus, int addr);
-static int  readint(const char *path, int *out);
+static int  bus_is_gpu(int bus);
+static int  edid_matches(int bus, const unsigned char *want);
+static int  open_bus(int bus, int addr);
+static int  read_int(const char *path, int *out);
 
 /* Only buses whose adapter hangs off a display controller (PCI class 0x03)
  * are probed, so an SPD EEPROM or a sensor on the SMBus is never touched. */
 static int
-busisgpu(int bus)
+bus_is_gpu(int bus)
 {
 	char path[PATH_MAX], real[PATH_MAX], file[PATH_MAX + 8], *slash;
 	int class;
@@ -47,7 +44,7 @@ busisgpu(int bus)
 		return 0;
 	while ((slash = strrchr(real, '/')) && slash != real) {
 		snprintf(file, sizeof(file), "%s/class", real);
-		if (readint(file, &class) == 0)
+		if (read_int(file, &class) == 0)
 			return (class >> 16) == 0x03;
 		*slash = '\0';
 	}
@@ -55,12 +52,12 @@ busisgpu(int bus)
 }
 
 static int
-edidmatch(int bus, const unsigned char *want)
+edid_matches(int bus, const unsigned char *want)
 {
 	unsigned char off = 0, got[EDID_SIZE];
 	int fd, ok;
 
-	if ((fd = openbus(bus, ADDR_EDID)) < 0)
+	if ((fd = open_bus(bus, ADDR_EDID)) < 0)
 		return 0;
 	ok = write(fd, &off, 1) == 1 && read(fd, got, sizeof(got)) == (ssize_t)sizeof(got)
 	     && !memcmp(got, want, sizeof(got));
@@ -69,7 +66,7 @@ edidmatch(int bus, const unsigned char *want)
 }
 
 static int
-openbus(int bus, int addr)
+open_bus(int bus, int addr)
 {
 	char dev[32];
 	int fd;
@@ -86,13 +83,13 @@ openbus(int bus, int addr)
 
 /* sysfs numbers in any base: "0x030000" for a PCI class. */
 static int
-readint(const char *path, int *out)
+read_int(const char *path, int *out)
 {
 	char buf[32], *end;
 	ssize_t n;
 	long v;
 
-	if ((n = readfile(path, (unsigned char *)buf, sizeof(buf) - 1)) <= 0)
+	if ((n = read_file(path, (unsigned char *)buf, sizeof(buf) - 1)) <= 0)
 		return -1;
 	buf[n] = '\0';
 	v = strtol(buf, &end, 0);
@@ -102,11 +99,10 @@ readint(const char *path, int *out)
 	return 0;
 }
 
-/* The connector's own "ddc" link when the driver has one (i915, amdgpu);
- * otherwise (nvidia) the display-controller bus whose EDID matches the
- * connector's. Returns the bus number or -1. */
+/* The connector's own "ddc" link where the driver has one (i915, amdgpu),
+ * else (nvidia) the display controller's bus with the same EDID. */
 int
-ddcbus(const char *connector)
+ddc_find_bus(const char *connector)
 {
 	char path[PATH_MAX], link[PATH_MAX], *base;
 	unsigned char edid[EDID_SIZE];
@@ -123,7 +119,7 @@ ddcbus(const char *connector)
 	}
 
 	snprintf(path, sizeof(path), "%s/class/drm/%s/edid", sysfs(), connector);
-	if (readfile(path, edid, sizeof(edid)) != (ssize_t)sizeof(edid))
+	if (read_file(path, edid, sizeof(edid)) != (ssize_t)sizeof(edid))
 		return -1;
 
 	snprintf(path, sizeof(path), "%s/class/i2c-dev", sysfs());
@@ -132,9 +128,9 @@ ddcbus(const char *connector)
 	while ((e = readdir(d))) {
 		int b;
 
-		if (sscanf(e->d_name, "i2c-%d", &b) != 1 || !busisgpu(b))
+		if (sscanf(e->d_name, "i2c-%d", &b) != 1 || !bus_is_gpu(b))
 			continue;
-		if (edidmatch(b, edid)) {
+		if (edid_matches(b, edid)) {
 			bus = b;
 			break;
 		}
@@ -144,7 +140,7 @@ ddcbus(const char *connector)
 }
 
 int
-ddcget(int bus, unsigned char vcp, long *cur, long *max)
+ddc_get(int bus, unsigned char vcp, long *cur, long *max)
 {
 	unsigned char req[5], rep[11], chk;
 	int fd, try, i;
@@ -155,7 +151,7 @@ ddcget(int bus, unsigned char vcp, long *cur, long *max)
 	req[3] = vcp;
 	req[4] = DISPLAY_ADDR ^ req[0] ^ req[1] ^ req[2] ^ req[3];
 
-	if ((fd = openbus(bus, ADDR_DDCCI)) < 0)
+	if ((fd = open_bus(bus, ADDR_DDCCI)) < 0)
 		return -1;
 	for (try = 0; try < RETRIES; try++) {
 		if (try)
@@ -182,7 +178,7 @@ ddcget(int bus, unsigned char vcp, long *cur, long *max)
 }
 
 int
-ddcset(int bus, unsigned char vcp, long val)
+ddc_set(int bus, unsigned char vcp, long val)
 {
 	unsigned char req[7];
 	int fd, try, ok = 0;
@@ -195,7 +191,7 @@ ddcset(int bus, unsigned char vcp, long val)
 	req[5] = (unsigned char)val;
 	req[6] = DISPLAY_ADDR ^ req[0] ^ req[1] ^ req[2] ^ req[3] ^ req[4] ^ req[5];
 
-	if ((fd = openbus(bus, ADDR_DDCCI)) < 0)
+	if ((fd = open_bus(bus, ADDR_DDCCI)) < 0)
 		return -1;
 	for (try = 0; try < RETRIES && !ok; try++) {
 		if (try)

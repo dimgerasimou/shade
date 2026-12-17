@@ -100,9 +100,9 @@ restore use the configured
 Print the version.
 .SH FILES
 .TP
-.I $XDG_CONFIG_HOME/shade/config
+.I $XDG_CONFIG_HOME/shade/config.ini
 (default
-.IR ~/.config/shade/config )
+.IR ~/.config/shade/config.ini )
 Sections named after a device or a kind (backlight, leds, ddc), with
 .B curve
 (percent = 100 \(mu (raw/max)^(1/curve)),
@@ -116,7 +116,7 @@ Sections named after a device or a kind (backlight, leds, ddc), with
 SHADE_PERCENT set).
 .TP
 .I $XDG_RUNTIME_DIR/shade/
-Saved levels, cached monitor levels and i2c buses, locks.
+The levels restore goes back to, and the monitors' last levels.
 .SH EXIT STATUS
 0 on success, 1 if a device could not be read or set, 2 on a usage error.
 .SH EXAMPLES
@@ -154,7 +154,7 @@ listener {
 .EE
 .RE
 .PP
-.I ~/.config/shade/config
+.I ~/.config/shade/config.ini
 with a perceptual curve for the panel, fading backlights and a hook that
 tells a keyboard daemon about changes:
 .PP

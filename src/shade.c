@@ -1,4 +1,16 @@
-/* See LICENSE file for copyright and license details. */
+/* shade
+ * Copyright (c) 2026 Dimitris Gerasimou
+ * Licensed under the GNU General Public License v3.
+ *
+ * Brightness in percent for every device that has one: backlights, external
+ * monitors over DDC/CI and the keyboard backlight. dim and restore are for
+ * idle managers: the first dim saves the level, restore puts it back.
+ *
+ * Every command is first planned for each device it targets, then carried
+ * out for all of them together, so their fades run side by side.
+ *
+ * To understand everything, start reading main().
+ */
 
 #define _POSIX_C_SOURCE 200809L
 
@@ -18,39 +30,39 @@
 #define VERSION "unknown"
 #endif
 
-#define VERIFY_WAIT  150   /* ms before checking a restored value stuck */
-#define VERIFY_TRIES 3
+static constexpr long VERIFY_WAIT  = 150; /* ms before checking a restored value stuck */
+static constexpr int  VERIFY_TRIES = 3;
 
 enum { CMD_LIST, CMD_GET, CMD_SET, CMD_UP, CMD_DOWN, CMD_DIM, CMD_RESTORE };
 
-#define FADE_STEP       16      /* ms between fade steps, about 60 Hz */
-#define FADE_MIN_RANGE  20      /* fewer raw levels than this: no fade */
+static constexpr int FADE_STEP      = 16; /* ms between fade steps, about 60 Hz */
+static constexpr int FADE_MIN_RANGE = 20; /* fewer raw levels than this: no fade */
 
-/* What one command will do to one device: worked out first, then carried
- * out for all devices together, so their fades run side by side. */
+/* What one command does to one device. */
 typedef struct {
 	Device *d;
 	long    from, to;
 	long    at;         /* last value written during a fade */
 	int     fade;       /* ms */
-	int     verify;     /* restore: check the value stayed */
+	bool    verify;     /* restore: check the value stayed */
 	int     result;     /* raw value to print, -1 error, -2 nothing to do */
 } Plan;
 
 static Device devs[MAXDEVICES];
 static int    ndevs;
-static int    quiet, fresh, fadeopt = -1;
+static bool   quiet, fresh;
+static int    fade_option = -1;
 
 static void   execute(Plan *plans, int n);
-static double pct(const Device *d, long raw);
+static double percent_of(const Device *d, long raw);
 static void   plan(Plan *p, int cmd, double value);
 static void   print(const Device *d, long raw, int named);
-static long   rawof(const Device *d, double p);
-static void   runhook(const Device *d, long raw);
-static int    savedpath(const Device *d, char *buf, size_t size);
-static int    pick(int argc, char *argv[], int *sel, int all);
-static void   usage(void);
-static double value(const char *s);
+static long   raw_of(const Device *d, double p);
+static void   run_on_change(const Device *d, long raw);
+static int    saved_path(const Device *d, char *buf, size_t size);
+static int    select_targets(int argc, char *argv[], int *sel, int all);
+[[noreturn]] static void usage(void);
+static double parse_percent(const char *s);
 
 /* Jumps first (monitors, which fade by themselves and must not get a stream
  * of DDC writes, and coarse LEDs), then steps every fading device together
@@ -74,7 +86,7 @@ execute(Plan *plans, int n)
 		p->at = p->from;
 		if (p->fade > longest)
 			longest = p->fade;
-		if (!p->fade && devset(p->d, p->to) < 0)
+		if (!p->fade && device_set(p->d, p->to) < 0)
 			p->result = -1;
 	}
 
@@ -86,13 +98,13 @@ execute(Plan *plans, int n)
 
 			if (p->result < 0 || !p->fade || p->to == p->from)
 				continue;
-			a = pct(p->d, p->from);
-			b = pct(p->d, p->to);
+			a = percent_of(p->d, p->from);
+			b = percent_of(p->d, p->to);
 			if (s * FADE_STEP >= p->fade)
 				raw = p->to;
 			else
-				raw = rawof(p->d, a + (b - a) * s * FADE_STEP / p->fade);
-			if (raw != p->at && devset(p->d, raw) < 0)
+				raw = raw_of(p->d, a + (b - a) * s * FADE_STEP / p->fade);
+			if (raw != p->at && device_set(p->d, raw) < 0)
 				p->result = -1;
 			p->at = raw;
 		}
@@ -100,12 +112,12 @@ execute(Plan *plans, int n)
 	for (i = 0; i < n; i++) {
 		Plan *p = &plans[i];
 
-		if (p->result >= 0 && p->fade && p->at != p->to && devset(p->d, p->to) < 0)
+		if (p->result >= 0 && p->fade && p->at != p->to && device_set(p->d, p->to) < 0)
 			p->result = -1;
 	}
 
 	for (try = 0; try < VERIFY_TRIES; try++) {
-		int again = 0;
+		bool again = false;
 
 		for (i = 0; i < n; i++)
 			again |= plans[i].verify && plans[i].result >= 0 && plans[i].d->kind != DEV_DDC;
@@ -117,20 +129,20 @@ execute(Plan *plans, int n)
 
 			if (!p->verify || p->result < 0 || p->d->kind == DEV_DDC)
 				continue;
-			if (devget(p->d, &cur, 1) == 0 && cur == p->to)
-				p->verify = 0;
-			else if (devset(p->d, p->to) < 0)
+			if (device_get(p->d, &cur, 1) == 0 && cur == p->to)
+				p->verify = false;
+			else if (device_set(p->d, p->to) < 0)
 				p->result = -1;
 		}
 	}
 
 	for (i = 0; i < n; i++)
 		if (plans[i].result >= 0 && plans[i].to != plans[i].from)
-			runhook(plans[i].d, plans[i].to);
+			run_on_change(plans[i].d, plans[i].to);
 }
 
 static double
-pct(const Device *d, long raw)
+percent_of(const Device *d, long raw)
 {
 	double f;
 
@@ -153,16 +165,16 @@ plan(Plan *p, int cmd, double v)
 	double x;
 	FILE *f;
 
-	p->verify = 0;
+	p->verify = false;
 	p->fade = 0;
 	if (cmd == CMD_RESTORE) {
-		if (savedpath(p->d, path, sizeof(path)) < 0 || readlong(path, &p->to) < 0) {
+		if (saved_path(p->d, path, sizeof(path)) < 0 || read_long(path, &p->to) < 0) {
 			p->result = -2;
 			return;
 		}
 		unlink(path);
 	}
-	if (devget(p->d, &p->from, fresh) < 0) {
+	if (device_get(p->d, &p->from, fresh) < 0) {
 		p->result = -1;
 		return;
 	}
@@ -172,32 +184,32 @@ plan(Plan *p, int cmd, double v)
 		p->to = p->from;
 		break;
 	case CMD_RESTORE:
-		p->verify = 1;
+		p->verify = true;
 		p->fade = p->d->set.fade;
 		break;
 	case CMD_DIM:
-		p->to = rawof(p->d, v);
+		p->to = raw_of(p->d, v);
 		p->fade = p->d->set.fade;
 		if (p->to >= p->from) {
 			p->to = p->from;
 			break;
 		}
-		if (savedpath(p->d, path, sizeof(path)) == 0 && access(path, F_OK) < 0
+		if (saved_path(p->d, path, sizeof(path)) == 0 && access(path, F_OK) < 0
 		    && (f = fopen(path, "w"))) {
 			fprintf(f, "%ld\n", p->from);
 			fclose(f);
 		}
 		break;
 	default:
-		x = pct(p->d, p->from);
+		x = percent_of(p->d, p->from);
 		x = cmd == CMD_SET ? v : cmd == CMD_UP ? x + v : x - v;
 		x = x > 100 ? 100 : x < 0 ? 0 : x;
-		p->to = rawof(p->d, x);
+		p->to = raw_of(p->d, x);
 		if (p->to == p->from && cmd == CMD_UP && v > 0)
 			p->to = p->from + 1;
 		else if (p->to == p->from && cmd == CMD_DOWN && v > 0)
 			p->to = p->from - 1;
-		floor = rawof(p->d, p->d->set.min);
+		floor = raw_of(p->d, p->d->set.min);
 		if (p->to < floor)
 			p->to = floor;
 		break;
@@ -206,8 +218,8 @@ plan(Plan *p, int cmd, double v)
 		p->to = p->d->max;
 	if (p->to < 0)
 		p->to = 0;
-	if (fadeopt >= 0 && cmd != CMD_GET)
-		p->fade = fadeopt;
+	if (fade_option >= 0 && cmd != CMD_GET)
+		p->fade = fade_option;
 	p->result = 0;
 }
 
@@ -217,13 +229,13 @@ print(const Device *d, long raw, int named)
 	if (quiet)
 		return;
 	if (named)
-		printf("%s %ld\n", d->name, lround(pct(d, raw)));
+		printf("%s %ld\n", d->name, lround(percent_of(d, raw)));
 	else
-		printf("%ld\n", lround(pct(d, raw)));
+		printf("%ld\n", lround(percent_of(d, raw)));
 }
 
 static long
-rawof(const Device *d, double p)
+raw_of(const Device *d, double p)
 {
 	double f = p / 100;
 
@@ -233,35 +245,35 @@ rawof(const Device *d, double p)
 }
 
 static void
-runhook(const Device *d, long raw)
+run_on_change(const Device *d, long raw)
 {
 	char percent[16];
 	pid_t pid;
 
-	if (!d->set.onchange[0])
+	if (!d->set.on_change[0])
 		return;
-	snprintf(percent, sizeof(percent), "%ld", lround(pct(d, raw)));
+	snprintf(percent, sizeof(percent), "%ld", lround(percent_of(d, raw)));
 	if ((pid = fork()) == 0) {
 		setenv("SHADE_DEVICE", d->name, 1);
 		setenv("SHADE_PERCENT", percent, 1);
-		execl("/bin/sh", "sh", "-c", d->set.onchange, (char *)NULL);
+		execl("/bin/sh", "sh", "-c", d->set.on_change, nullptr);
 		_exit(127);
 	}
 	if (pid > 0)
-		while (waitpid(pid, NULL, 0) < 0 && errno == EINTR)
+		while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR)
 			;
 }
 
 static int
-savedpath(const Device *d, char *buf, size_t size)
+saved_path(const Device *d, char *buf, size_t size)
 {
-	return rundir(buf, size, d->name, ".saved");
+	return runtime_path(buf, size, d->name, ".saved");
 }
 
 /* Targets: a device name, its sysfs name, "kbd", "displays" or "all". With
  * none, all devices or the first one. Returns the number selected. */
 static int
-pick(int argc, char *argv[], int *sel, int all)
+select_targets(int argc, char *argv[], int *sel, int all)
 {
 	int i, j, n = 0, hit;
 
@@ -302,7 +314,7 @@ usage(void)
 }
 
 static double
-value(const char *s)
+parse_percent(const char *s)
 {
 	char *end;
 	double v;
@@ -331,11 +343,11 @@ main(int argc, char *argv[])
 
 	while ((c = getopt(argc, argv, "qft:vh")) != -1) {
 		switch (c) {
-		case 'q': quiet = 1; break;
-		case 'f': fresh = 1; break;
+		case 'q': quiet = true; break;
+		case 'f': fresh = true; break;
 		case 't':
-			fadeopt = atoi(optarg);
-			fadeopt = fadeopt < 0 ? 0 : fadeopt > 5000 ? 5000 : fadeopt;
+			fade_option = atoi(optarg);
+			fade_option = fade_option < 0 ? 0 : fade_option > 5000 ? 5000 : fade_option;
 			break;
 		case 'v': puts("shade " VERSION); return 0;
 		default:  usage();
@@ -352,14 +364,14 @@ main(int argc, char *argv[])
 	argc--;
 	argv++;
 
-	confload();
-	if (!(ndevs = devscan(devs, MAXDEVICES)))
+	config_load();
+	if (!(ndevs = device_scan(devs, MAXDEVICES)))
 		die("no backlight, keyboard light or external monitor found");
 
 	if (cmd == CMD_SET || cmd == CMD_UP || cmd == CMD_DOWN || cmd == CMD_DIM) {
 		if (argc < 1)
 			usage();
-		v = value(argv[0]);
+		v = parse_percent(argv[0]);
 		argc--;
 		argv++;
 	}
@@ -367,21 +379,21 @@ main(int argc, char *argv[])
 		if (argc)
 			usage();
 		for (i = 0; i < ndevs; i++) {
-			lock = devlock(&devs[i]);
-			if (devget(&devs[i], &raw, fresh) == 0)
-				printf("%-12s %-9s %3ld%%  %ld/%ld\n", devs[i].name, devkind(&devs[i]),
-				       lround(pct(&devs[i], raw)), raw, devs[i].max);
+			lock = device_lock(&devs[i]);
+			if (device_get(&devs[i], &raw, fresh) == 0)
+				printf("%-12s %-9s %3ld%%  %ld/%ld\n", devs[i].name, device_kind(&devs[i]),
+				       lround(percent_of(&devs[i], raw)), raw, devs[i].max);
 			else
-				printf("%-12s %-9s   ?   (cannot read)\n", devs[i].name, devkind(&devs[i]));
+				printf("%-12s %-9s   ?   (cannot read)\n", devs[i].name, device_kind(&devs[i]));
 			if (lock >= 0)
 				close(lock);
 		}
 		return 0;
 	}
 
-	n = pick(argc, argv, sel, cmd == CMD_DIM || cmd == CMD_RESTORE);
+	n = select_targets(argc, argv, sel, cmd == CMD_DIM || cmd == CMD_RESTORE);
 	for (i = 0; i < ndevs; i++)
-		locks[i] = sel[i] ? devlock(&devs[i]) : -1;
+		locks[i] = sel[i] ? device_lock(&devs[i]) : -1;
 	for (i = np = 0; i < ndevs; i++) {
 		if (!sel[i])
 			continue;

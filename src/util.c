@@ -16,7 +16,7 @@
 #include "util.h"
 
 static void
-vwarn(const char *fmt, va_list ap)
+vmessage(const char *fmt, va_list ap)
 {
 	fputs("shade: ", stderr);
 	vfprintf(stderr, fmt, ap);
@@ -29,7 +29,7 @@ die(const char *fmt, ...)
 	va_list ap;
 
 	va_start(ap, fmt);
-	vwarn(fmt, ap);
+	vmessage(fmt, ap);
 	va_end(ap);
 	exit(1);
 }
@@ -44,7 +44,7 @@ msleep(long ms)
 }
 
 int
-readlong(const char *path, long *out)
+read_long(const char *path, long *out)
 {
 	FILE *f;
 	int ok;
@@ -57,7 +57,7 @@ readlong(const char *path, long *out)
 }
 
 ssize_t
-readfile(const char *path, unsigned char *buf, size_t size)
+read_file(const char *path, unsigned char *buf, size_t size)
 {
 	ssize_t n;
 	int fd;
@@ -69,10 +69,8 @@ readfile(const char *path, unsigned char *buf, size_t size)
 	return n;
 }
 
-/* $XDG_RUNTIME_DIR/shade/<name><suffix>, creating the directory. Runtime,
- * so saved values and caches are gone after logout or a reboot. */
 int
-rundir(char *buf, size_t size, const char *name, const char *suffix)
+runtime_path(char *buf, size_t size, const char *name, const char *suffix)
 {
 	const char *base = getenv("XDG_RUNTIME_DIR");
 	char dir[4096];
@@ -87,7 +85,6 @@ rundir(char *buf, size_t size, const char *name, const char *suffix)
 	return n < 0 || (size_t)n >= size ? -1 : 0;
 }
 
-/* SHADE_SYSFS points the device scan at a fake tree, for the tests. */
 const char *
 sysfs(void)
 {
@@ -102,12 +99,12 @@ warn(const char *fmt, ...)
 	va_list ap;
 
 	va_start(ap, fmt);
-	vwarn(fmt, ap);
+	vmessage(fmt, ap);
 	va_end(ap);
 }
 
 int
-writestr(const char *path, const char *str)
+write_string(const char *path, const char *str)
 {
 	size_t len = strlen(str);
 	ssize_t n;

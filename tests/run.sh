@@ -28,7 +28,7 @@ echo 3 >"$fake/class/leds/vendor::kbd_backlight/max_brightness"
 echo 2 >"$fake/class/leds/vendor::kbd_backlight/brightness"
 echo 1 >"$fake/class/leds/input4::capslock/max_brightness"
 echo 0 >"$fake/class/leds/input4::capslock/brightness"
-cat >"$tmp/cfg/shade/config" <<'CONF'
+cat >"$tmp/cfg/shade/config.ini" <<'CONF'
 [kbd]
 on_change = echo "$SHADE_DEVICE $SHADE_PERCENT" >>"$HOOKLOG"
 [eDP-1]
@@ -79,7 +79,7 @@ else
 	echo "FAIL  hook log:"; cat "$HOOKLOG"; fail=1
 fi
 # Fades: the backlight steps over fade ms, the 4-level LED still jumps.
-printf '[backlight]\nfade = 300\n' >>"$tmp/cfg/shade/config"
+printf '[backlight]\nfade = 300\n' >>"$tmp/cfg/shade/config.ini"
 ms() { date +%s%3N; }
 "$bin" -q set 70 eDP-1
 ( while :; do bl; sleep 0.02; done ) >"$tmp/steps" &

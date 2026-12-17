@@ -61,36 +61,39 @@ hl.exec_cmd("shade up 5 " .. m.name)      -- prints the new percent, e.g. for an
 
 ## Configuration
 
-Optional, `$XDG_CONFIG_HOME/shade/config` (`~/.config/shade/config` when
-`XDG_CONFIG_HOME` is unset). Sections are a device name (`eDP-1`,
-`kbd`, a sysfs name) or a kind (`backlight`, `leds`, `ddc`); a device's own
-section wins.
+Optional, in `~/.config/shade/config.ini` (`$XDG_CONFIG_HOME/shade/config.ini`).
+Sections are a device name (`eDP-1`, `kbd`, a sysfs name) or a kind
+(`backlight`, `leds`, `ddc`); a device's own section wins.
 
 ```ini
 [eDP-1]
-curve = 2        # perceptual steps: percent = 100 * (raw/max)^(1/curve)
-min = 1          # up/down/set never go below this (backlights default to 1)
+# perceptual steps: percent = 100 * (raw/max)^(1/curve)
+curve = 2
+# up, down and set never go below this (backlights default to 1)
+min = 1
 
 [backlight]
-fade = 300       # ms dim and restore take (default 0: jump)
+# ms dim and restore take (default 0: jump)
+fade = 300
 
 [kbd]
-on_change = mlightctl sync    # run after shade changes it; gets SHADE_DEVICE, SHADE_PERCENT
+# runs after shade changes it, with SHADE_DEVICE and SHADE_PERCENT set
+on_change = mlightctl sync
 ```
+
+Comments are whole lines starting with `#`.
 
 Fades step about every 16 ms, all devices together. They only apply to
 devices with at least 20 raw levels; monitors over DDC always get a
 single write.
 
-## State
+## What it remembers
 
-In `$XDG_RUNTIME_DIR/shade/`, so it is gone after logout:
+Until you log out:
 
-- `NAME.saved`: the level `restore` goes back to.
-- `NAME.value`: a monitor's last level, so DDC is only read once per
-  session; a level changed on the monitor's own menu needs `-f` once.
-- `NAME.bus`: the i2c bus found for a monitor, with a hash of its EDID.
-- `NAME.lock`: one command per device at a time.
+- the level `restore` goes back to;
+- each monitor's level, so it is asked only once per session. After
+  changing it from the monitor's own menu, run one command with `-f`.
 
 ## Build & install
 

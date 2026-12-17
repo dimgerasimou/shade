@@ -1,19 +1,24 @@
 /* See LICENSE file for copyright and license details. */
 
-#ifndef CONFIG_H
-#define CONFIG_H
+#pragma once
 
-#define MAXHOOK 512
+static constexpr int MAXHOOK = 512;
 
-/* Per-device settings from ~/.config/shade/config, by section name. */
 typedef struct {
-	double curve;           /* percent = 100 * (raw/max)^(1/curve) */
-	int    min;             /* lowest percent up/down/set will go to */
-	int    fade;            /* ms dim and restore take; 0 jumps */
-	char   onchange[MAXHOOK];
+	double curve;     /* percent = 100 * (raw/max)^(1/curve) */
+	int    min;       /* percent */
+	int    fade;      /* ms */
+	char   on_change[MAXHOOK];
 } Settings;
 
-void confload(void);
-void conffor(const char *name, const char *sysname, int kind, Settings *s);
+/*
+ * Reads $XDG_CONFIG_HOME/shade/config.ini, if there is one. Unknown keys
+ * are reported with their line and skipped.
+ */
+void config_load(void);
 
-#endif
+/*
+ * Fills `s` for a device: the defaults, then the section of its kind, of
+ * its sysfs name and of its name, each overriding the one before.
+ */
+void config_settings(const char *name, const char *sysname, int kind, Settings *s);

@@ -1,9 +1,5 @@
 /* See LICENSE file for copyright and license details. */
 
-/* ~/.config/shade/config: INI sections named after a device ("eDP-1",
- * "kbd", a sysfs name) or a kind ("backlight", "leds", "ddc"); a device
- * section wins over its kind's. Keys: curve, min, fade, on_change. */
-
 #define _POSIX_C_SOURCE 200809L
 
 #include <ctype.h>
@@ -15,7 +11,7 @@
 #include "device.h"
 #include "util.h"
 
-#define MAXENTRIES 128
+static constexpr int MAXENTRIES = 128;
 
 typedef struct {
 	char section[64];
@@ -29,7 +25,7 @@ static int   nentries;
 static char *trim(char *s);
 static void  apply(Settings *s, const char *section);
 
-static const char *kindnames[] = {
+static const char *const kind_names[] = {
 	[DEV_BACKLIGHT] = "backlight",
 	[DEV_LEDS]      = "leds",
 	[DEV_DDC]       = "ddc",
@@ -63,7 +59,7 @@ apply(Settings *s, const char *section)
 		else if (!strcmp(entries[i].key, "fade"))
 			s->fade = atoi(entries[i].value);
 		else if (!strcmp(entries[i].key, "on_change"))
-			snprintf(s->onchange, sizeof(s->onchange), "%s", entries[i].value);
+			snprintf(s->on_change, sizeof(s->on_change), "%s", entries[i].value);
 	}
 	if (s->curve <= 0)
 		s->curve = 1;
@@ -78,7 +74,7 @@ apply(Settings *s, const char *section)
 }
 
 void
-confload(void)
+config_load(void)
 {
 	char path[4096], line[1024], section[64] = "", *p, *eq, *key;
 	const char *base = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
@@ -86,9 +82,9 @@ confload(void)
 	int lineno = 0;
 
 	if (base && *base)
-		snprintf(path, sizeof(path), "%s/shade/config", base);
+		snprintf(path, sizeof(path), "%s/shade/config.ini", base);
 	else if (home)
-		snprintf(path, sizeof(path), "%s/.config/shade/config", home);
+		snprintf(path, sizeof(path), "%s/.config/shade/config.ini", home);
 	else
 		return;
 	if (!(f = fopen(path, "r")))
@@ -130,14 +126,14 @@ confload(void)
 }
 
 void
-conffor(const char *name, const char *sysname, int kind, Settings *s)
+config_settings(const char *name, const char *sysname, int kind, Settings *s)
 {
 	s->curve = 1;
 	s->min = kind == DEV_BACKLIGHT ? 1 : 0;   /* a backlight at 0 can be black */
 	s->fade = 0;
-	s->onchange[0] = '\0';
+	s->on_change[0] = '\0';
 
-	apply(s, kindnames[kind]);
+	apply(s, kind_names[kind]);
 	if (strcmp(sysname, name))
 		apply(s, sysname);
 	apply(s, name);

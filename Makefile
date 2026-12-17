@@ -5,7 +5,7 @@ VERSION ?= 0.1.0
 CC      ?= cc
 
 CFLAGS ?= -Os
-CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wpointer-arith -Wshadow -Wstrict-prototypes \
+CFLAGS += -std=c23 -Wall -Wextra -Wpedantic -Wpointer-arith -Wshadow -Wstrict-prototypes \
 	-Wmissing-prototypes -Wold-style-definition -Wformat=2 -Wconversion -Wsign-conversion
 
 PKG_CONFIG ?= pkg-config
@@ -85,7 +85,7 @@ install: all
 	@sed "s/VERSION/$(VERSION)/g" < $(DOCDIR)/$(BIN).1 > $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
 	@chmod 644 $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
 	@$(PRINTF) "\n$(COLOR_GREEN)Installed.$(COLOR_RESET) Optional config: %s\n" \
-		'$$XDG_CONFIG_HOME/$(BIN)/config (default ~/.config/$(BIN)/config)'
+		'$$XDG_CONFIG_HOME/$(BIN)/config.ini (default ~/.config/$(BIN)/config.ini)'
 
 uninstall:
 	@$(PRINTF) "$(COLOR_CYAN)Uninstalling $(BIN) from:$(COLOR_RESET) %s\n" "$(DESTDIR)$(PREFIX)/bin"
