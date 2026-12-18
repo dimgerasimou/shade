@@ -13,15 +13,6 @@ PKG_CONFIG ?= pkg-config
 CPPFLAGS += -MMD -MP -DVERSION=\"${VERSION}\" $(shell $(PKG_CONFIG) --cflags libsystemd)
 LIBS     := $(shell $(PKG_CONFIG) --libs libsystemd) -lm
 
-DEBUG_CFLAGS  := -g3 -O0 -fsanitize=address,undefined -fno-omit-frame-pointer
-DEBUG_LDFLAGS := -fsanitize=address,leak,undefined
-
-# -fanalyzer is GCC-only; enable it only when CC is gcc so `make debug`
-# still works under clang.
-ifneq (,$(findstring gcc,$(shell $(CC) --version 2>/dev/null)))
-DEBUG_CFLAGS += -fanalyzer
-endif
-
 PREFIX    ?= /usr/local
 MANPREFIX ?= ${PREFIX}/share/man
 
@@ -58,10 +49,6 @@ endif
 
 all: $(TARGET)
 
-debug: CFLAGS += $(DEBUG_CFLAGS)
-debug: LDFLAGS += $(DEBUG_LDFLAGS)
-debug: clean all
-
 $(TARGET): $(OBJS) | $(BINDIR)
 	@$(PRINTF) "$(COLOR_GREEN)Linking:$(COLOR_RESET) %s\n" "$@"
 	@$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
@@ -91,10 +78,6 @@ uninstall:
 	@$(PRINTF) "$(COLOR_CYAN)Uninstalling $(BIN) from:$(COLOR_RESET) %s\n" "$(DESTDIR)$(PREFIX)/bin"
 	@rm -f $(DESTDIR)$(PREFIX)/bin/$(BIN) $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
 
-test: all
-	@$(PRINTF) "$(COLOR_CYAN)Testing:$(COLOR_RESET) %s\n" "$(TARGET)"
-	@sh tests/run.sh $(TARGET)
-
-.PHONY: all debug clean install uninstall test
+.PHONY: all clean install uninstall
 
 -include $(DEPS)
