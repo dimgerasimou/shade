@@ -15,6 +15,9 @@ LIBS     := $(shell $(PKG_CONFIG) --libs libsystemd) -lm
 
 PREFIX    ?= /usr/local
 MANPREFIX ?= ${PREFIX}/share/man
+BASHCOMPDIR ?= ${PREFIX}/share/bash-completion/completions
+ZSHCOMPDIR  ?= ${PREFIX}/share/zsh/site-functions
+FISHCOMPDIR ?= ${PREFIX}/share/fish/vendor_completions.d
 
 SRCDIR   := src
 BUILDDIR := build
@@ -71,12 +74,18 @@ install: all
 	@install -d $(DESTDIR)$(MANPREFIX)/man1
 	@sed "s/VERSION/$(VERSION)/g" < $(DOCDIR)/$(BIN).1 > $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
 	@chmod 644 $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
+	@$(PRINTF) "$(COLOR_CYAN)Installing shell completions at:$(COLOR_RESET) %s\n" "$(DESTDIR)$(PREFIX)/share"
+	@install -Dm644 completions/$(BIN).bash $(DESTDIR)$(BASHCOMPDIR)/$(BIN)
+	@install -Dm644 completions/_$(BIN)     $(DESTDIR)$(ZSHCOMPDIR)/_$(BIN)
+	@install -Dm644 completions/$(BIN).fish $(DESTDIR)$(FISHCOMPDIR)/$(BIN).fish
 	@$(PRINTF) "\n$(COLOR_GREEN)Installed.$(COLOR_RESET) Optional config: %s\n" \
 		'$$XDG_CONFIG_HOME/$(BIN)/config.ini (default ~/.config/$(BIN)/config.ini)'
 
 uninstall:
 	@$(PRINTF) "$(COLOR_CYAN)Uninstalling $(BIN) from:$(COLOR_RESET) %s\n" "$(DESTDIR)$(PREFIX)/bin"
 	@rm -f $(DESTDIR)$(PREFIX)/bin/$(BIN) $(DESTDIR)$(MANPREFIX)/man1/$(BIN).1
+	@rm -f $(DESTDIR)$(BASHCOMPDIR)/$(BIN) $(DESTDIR)$(ZSHCOMPDIR)/_$(BIN) \
+	       $(DESTDIR)$(FISHCOMPDIR)/$(BIN).fish
 
 .PHONY: all clean install uninstall
 

@@ -1,0 +1,24 @@
+#compdef shade
+
+_shade_targets() {
+	local -a targets
+	targets=(${(f)"$(shade list 2>/dev/null | awk '{ print $1 ":" $2 }')"})
+	targets+=('kbd:keyboard backlight' 'displays:backlights and monitors' 'all:every device')
+	_describe -t targets 'target' targets
+}
+
+_arguments -s \
+	'-q[print nothing]' \
+	'-f[read monitors from the monitor, not the cache]' \
+	'-t[fade over MS milliseconds]:milliseconds:' \
+	'-v[print the version]' \
+	'1:command:((list\:"every device and its level" get\:"print the level" set\:"set the level" up\:"raise the level" down\:"lower the level" dim\:"lower and save the level" restore\:"put back the saved level"))' \
+	'*::arg:->args'
+
+case $state in
+args)
+	case $words[1] in
+	get|restore) _shade_targets ;;
+	set|up|down|dim) (( CURRENT > 2 )) && _shade_targets || _message 'percent' ;;
+	esac ;;
+esac
