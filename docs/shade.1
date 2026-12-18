@@ -92,7 +92,7 @@ Read a monitor's level from the monitor, not from the cache.
 .BI \-t " ms"
 Fade over
 .I ms
-milliseconds; 0 jumps. Without it, set, up and down jump and dim and
+milliseconds. 0 jumps. Without it, set, up and down jump and dim and
 restore use the configured
 .BR fade .
 .TP
@@ -107,9 +107,9 @@ Sections named after a device or a kind (backlight, leds, ddc), with
 .B curve
 (percent = 100 \(mu (raw/max)^(1/curve)),
 .B min
-(lowest percent for set, up and down; default 1 for backlights),
+(lowest percent for set, up and down. default 1 for backlights),
 .B fade
-(milliseconds dim and restore take; the default 0 jumps. Only devices with
+(milliseconds dim and restore take. the default 0 jumps. Only devices with
 20 or more raw levels fade, never monitors over DDC) and
 .B on_change
 (a shell command run after shade changes the device, with SHADE_DEVICE and

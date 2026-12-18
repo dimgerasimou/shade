@@ -81,8 +81,6 @@ fade = 300
 on_change = mlightctl sync
 ```
 
-Comments are whole lines starting with `#`.
-
 Fades step about every 16 ms, all devices together. They only apply to
 devices with at least 20 raw levels; monitors over DDC always get a
 single write.
@@ -102,7 +100,7 @@ make
 sudo make install          # PREFIX=/usr/local
 ```
 
-Needs `libsystemd` (sd-bus) and a C11 compiler.
+Needs `libsystemd` (sd-bus).
 
 ## License
 
